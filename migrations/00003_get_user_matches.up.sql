@@ -39,6 +39,5 @@ begin
       FROM jobs 
       WHERE jobs.normalized_title ~* user_prefered_titles and ST_DWithin(jobs.job_geog, location_geog, user_prefered_radius)
       LIMIT _limit OFFSET _offset;
-      -- where jobs.normalized_title like any (user_prefered_titles) and jobs.location like user_prefered_location
 end;
 $BODY$;

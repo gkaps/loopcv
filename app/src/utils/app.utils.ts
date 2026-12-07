@@ -7,6 +7,7 @@ export function seededRandom() {
   return (seed >>> 0) / 4294967296;
 }
 
+// Apply 10% failure rate
 export function willFail() {
-  return seededRandom() < 0.10; // 10% failure rate
+  return seededRandom() < 0.10;
 }

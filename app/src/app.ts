@@ -72,7 +72,7 @@ app.post('/users/:id/preferences', async(req: Request, res: Response) => {
   }
   await insertUserPreferences(titles, location, radius, userId);
   logger.info(`Inserted user preferences with job titles: ${titles}, location: ${location} and radius`)
-  res.sendStatus(200);  
+  res.send(`Successfully inserted user preferences with job titles: ${titles}, location: ${location} and radius`);  
 });
 
 /**
@@ -106,9 +106,14 @@ app.post('/users/:id/preferences', async(req: Request, res: Response) => {
  *         description: Internal Server Error
  */
 app.get('/users/:id/matches', async (req: Request, res: Response) => {
-  // if (!Number.isInteger(req.query.page) || !Number.isInteger(req.query.limit)) {
-  //   res.sendStatus(400)
-  // }
+  if (req.query.page && !Number.isInteger(req.query.page)) { 
+    res.sendStatus(400)
+    return;
+  }
+  if (req.query.limit && !Number.isInteger(req.query.limit)) { 
+    res.sendStatus(400)
+    return;
+  }
   const page = req.query.page || 1;
   const limit = req.query.limit || 20; 
   const offset = (Number(page) - 1) * Number(limit);
@@ -140,12 +145,45 @@ app.get('/users/:id/matches', async (req: Request, res: Response) => {
  *             type: array
  *             items:
  *              properties:
- *                titles:
- *                  type: string[]
- *                  description: Prefered job titles as a list of strings
+ *                id:
+ *                  type: string
+ *                  description: The id of the job
+ *                normalized_title:
+ *                  type: string
+ *                  description: Normalized job title
+ *                seniority:
+ *                  type: string
+ *                  description: Job seniority
+ *                title:
+ *                  type: string
+ *                  description: Job title
+ *                company:
+ *                  type: string
+ *                  description: Job company
  *                location:
  *                  type: string
- *                  description: Prefered location
+ *                  description: Job location
+ *                city:
+ *                  type: string
+ *                  description: Job city
+ *                country:
+ *                  type: string
+ *                  description: Job country
+ *                job_geog:
+ *                  type: string
+ *                  description: Job geolocation
+ *                posted_at:
+ *                  type: string
+ *                  description: Job posted date as string
+ *                url:
+ *                  type: string
+ *                  description: Job URL
+ *                salary:
+ *                  type: string
+ *                  description: Job salary
+ *                description:
+ *                  type: string
+ *                  description: Job description
  *                     
  *     responses:
  *       200:
@@ -164,16 +202,19 @@ app.post('/users/:id/apply-runs', async(req: Request, res: Response) => {
   const jobsStillInQueue = jobsInTheQueue.some((job: any) => job.data.user === userId)
   if (!jobsStillInQueue) {
     applications.forEach((app: any, index: any) => {
+      
+      // Fair Priority mechanism for apply runs with many applications high priority penalties
       let priority = 1;
       if (index > 500) {
         priority += 20;
-      } else if (index > 250) {
-        priority += 10; // Lower priority for heavy users
-      } else if (index > 100) {
+      } else if (index > 250 && index < 500) {
+        priority += 10;
+      } else if (index > 100 && index < 250) {
         priority += 5;
-      } else if (index > 50) {
+      } else if (index > 50 && index < 100) {
         priority += 2;
       }
+      // Add to queue with exponential backoff policy which run every next attempt with delay 2^(attempt - 1) * backoff_delay
       queue.add('application-runs', {application: app, user: userId},  {
         priority: priority,        
         attempts: 3,              

@@ -9,14 +9,25 @@ from psycopg2.extras import execute_values
 from pydantic import BaseModel, ValidationError, model_validator
 from typing import Optional
 from JobRecord import JobRecord
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+POSTGRES_DB = os.getenv('POSTGRES_DB')
+POSTGRES_HOST = os.getenv('POSTGRES_HOST')
+POSTGRES_PORT = os.getenv('POSTGRES_PORT')
+POSTGRES_USER = os.getenv('POSTGRES_USER')
+POSTGRES_PASSWORD = os.getenv('POSTGRES_PASSWORD')
 
 logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')
 logger = logging.getLogger(__name__)
 
-
+# Read the "jobs.json" file
 with open("jobs.json") as json_file:
     json_data = json.load(json_file)
 
+# Validate job records using the JobRecord Pydantic model class and on exception case 
 def validate_records(records):
     valid, invalid = [], []
     for i, record in enumerate(records):
@@ -29,12 +40,14 @@ def validate_records(records):
     return valid, invalid
 
 
+# Load Job data in a Pandas dataframe and validate job records using the validate_records method
 jobs_df = pd.json_normalize(json_data, max_level=1)
 jobs_df.rename(columns={'location.city': 'city', 'location.country': 'country', 'location.lat': 'lat', 'location.lon': 'lon'}, inplace=True)
 valid, invalid = validate_records(jobs_df.replace({np.nan: None}).to_dict("records"))
 valid_jobs_df = pd.DataFrame(data=valid)
 
-
+# Fill 'location', 'city', 'country', 'lat' (latitude) and 'lon' (longitute) columns in order to be present in every record to be able to 
+# apply radius filter by utilizing PostGIS geolocation functionalities
 valid_jobs_df["location"] = valid_jobs_df["location"].fillna(valid_jobs_df["city"])
 valid_job_location_df = valid_jobs_df[['city', 'country', 'lat', 'lon']]
 location_dict = valid_job_location_df[valid_job_location_df.city.notnull()].drop_duplicates().set_index("city").to_dict(orient="index")
@@ -45,10 +58,10 @@ for city in city_set:
     valid_jobs_df['lat'] = valid_jobs_df['lat'].mask(valid_jobs_df["location"].str.contains(city)).fillna(location_dict[city]['lat'])
     valid_jobs_df['lon'] = valid_jobs_df['lon'].mask(valid_jobs_df["location"].str.contains(city)).fillna(location_dict[city]['lon'])
 
-
+# Remove records with duplicate values on 'title', 'company' and 'posted_at' columns
 valid_jobs_df = valid_jobs_df.drop_duplicates(subset=['title', 'company', 'posted_at'], keep='first')
 
-# Section that normalizes title and extracts seniority field
+# Section that normalizes title by removing inconsistent prefixes and suffixes and extracts seniority field
 seniority_col = []
 normalized_title_col = []
 for title in valid_jobs_df['title']:
@@ -82,15 +95,17 @@ for title in valid_jobs_df['title']:
 valid_jobs_df['seniority'] = seniority_col
 valid_jobs_df['normalized_title'] = normalized_title_col
 
+
 # Establish a connection to your PostgreSQL database
 conn = psycopg2.connect(
-    dbname='postgres',
-    user='postgres',
-    password='mysecretpassword',
-    host='db',
-    port='5432'
+    dbname=POSTGRES_DB,
+    user=POSTGRES_USER,
+    password=POSTGRES_PASSWORD,
+    host=POSTGRES_HOST,
+    port=POSTGRES_PORT
 )
 
+# Insert job records into PostrgreSQL table jobs
 with conn.cursor() as c:
     logger.info("Start of the insertion of jobs into PostgresDB")
     execute_values(
